@@ -1,0 +1,15 @@
+fastapi
+uvicorn[standard]
+langchain
+langchain-community
+langchain-core
+langchain-text-splitters
+langchain-naver
+langchain-classic
+faiss-cpu
+konlpy
+pandas
+aiofiles
+python-dotenv
+pymilvus
+langchain-milvus

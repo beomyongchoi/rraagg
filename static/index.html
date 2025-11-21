@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RAG 챗봇 서비스</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background-color: #f0f2f5;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+        }
+        #chat-container {
+            width: 100%;
+            max-width: 800px;
+            height: 90vh;
+            max-height: 900px;
+            background-color: #ffffff;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        h1 {
+            font-size: 1.5rem;
+            color: #1c1e21;
+            text-align: center;
+            padding: 20px;
+            border-bottom: 1px solid #dddfe2;
+            margin: 0;
+        }
+        #messages {
+            flex-grow: 1;
+            overflow-y: auto;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        .message {
+            max-width: 80%;
+            padding: 10px 15px;
+            border-radius: 18px;
+            line-height: 1.5;
+        }
+        .user-message {
+            background-color: #0084ff;
+            color: white;
+            align-self: flex-end;
+            border-bottom-right-radius: 4px;
+        }
+        .bot-message {
+            background-color: #e4e6eb;
+            color: #050505;
+            align-self: flex-start;
+            border-bottom-left-radius: 4px;
+            white-space: pre-wrap; /* 줄바꿈과 공백을 유지 */
+        }
+        #input-form {
+            display: flex;
+            padding: 20px;
+            border-top: 1px solid #dddfe2;
+        }
+        #message-input {
+            flex-grow: 1;
+            border: 1px solid #ccd0d5;
+            border-radius: 18px;
+            padding: 10px 15px;
+            font-size: 1rem;
+            outline: none;
+        }
+        #message-input:focus {
+            border-color: #0084ff;
+        }
+        #send-button {
+            background-color: #0084ff;
+            color: white;
+            border: none;
+            border-radius: 18px;
+            padding: 10px 20px;
+            margin-left: 10px;
+            cursor: pointer;
+            font-size: 1rem;
+            font-weight: bold;
+        }
+        #send-button:disabled {
+            background-color: #a0c4ff;
+            cursor: not-allowed;
+        }
+    </style>
+</head>
+<body>
+    <div id="chat-container">
+        <h1>감사 보고서 RAG 챗봇</h1>
+        <div id="messages">
+            <div class="message bot-message">안녕하세요! 감사 보고서에 대해 무엇이든 물어보세요.</div>
+        </div>
+        <form id="input-form">
+            <input type="text" id="message-input" placeholder="여기에 질문을 입력하세요..." autocomplete="off">
+            <button id="send-button" type="submit">전송</button>
+        </form>
+    </div>
+
+    <script>
+        const form = document.getElementById('input-form');
+        const input = document.getElementById('message-input');
+        const messages = document.getElementById('messages');
+        const sendButton = document.getElementById('send-button');
+
+        // 세션 시작 시 대화 기록을 초기화합니다.
+        let chatHistory = [];
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const userInput = input.value.trim();
+            if (!userInput) return;
+
+            // 사용자 메시지를 UI에 추가
+            addMessage(userInput, 'user');
+            input.value = '';
+            sendButton.disabled = true;
+
+            // 챗봇 답변을 받을 준비
+            const botMessageElement = addMessage('...', 'bot');
+            
+            try {
+                const response = await fetch('/chat', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        input: userInput,
+                        chat_history: chatHistory,
+                    }),
+                });
+
+                if (!response.body) {
+                    throw new Error("응답 스트림을 사용할 수 없습니다.");
+                }
+
+                // 스트림으로 오는 답변 처리
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder();
+                let fullResponse = '';
+                
+                botMessageElement.innerText = ''; // '...'를 지우고 답변으로 채울 준비
+
+                while (true) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+
+                    const chunk = decoder.decode(value);
+                    fullResponse += chunk;
+                    botMessageElement.innerText = fullResponse;
+                    messages.scrollTop = messages.scrollHeight;
+                }
+
+                // 대화 기록에 현재 상호작용 추가
+                chatHistory.push({ role: 'user', content: userInput });
+                chatHistory.push({ role: 'assistant', content: fullResponse });
+
+            } catch (error) {
+                console.error('Error:', error);
+                botMessageElement.innerText = '오류가 발생했습니다. 잠시 후 다시 시도해주세요.';
+            } finally {
+                sendButton.disabled = false;
+                input.focus();
+            }
+        });
+
+        function addMessage(text, sender) {
+            const messageElement = document.createElement('div');
+            messageElement.classList.add('message', `${sender}-message`);
+            messageElement.innerText = text;
+            messages.appendChild(messageElement);
+            messages.scrollTop = messages.scrollHeight;
+            return messageElement;
+        }
+    </script>
+</body>
+</html>
