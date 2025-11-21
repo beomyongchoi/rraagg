@@ -1,0 +1,18 @@
+# Base dependencies (same as requirements.txt)
+fastapi
+uvicorn[standard]
+langchain-core
+langchain-naver
+langchain-classic
+python-dotenv
+pymilvus
+langchain-milvus
+
+# Local Development & Evaluation
+pandas
+ragas
+datasets
+langchain-text-splitters
+langchain-community
+jupyter
+langchain-google-genai

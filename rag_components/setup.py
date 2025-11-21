@@ -1,10 +1,25 @@
 import json
 import os
+import sys
+from typing import List, Dict
 from dotenv import load_dotenv
-from langchain_milvus import Milvus
-from langchain_naver import ClovaXEmbeddings
 from langchain_core.documents import Document
-from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_milvus import Milvus
+
+# Add parent directory to path to import rag_modules
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from rag_modules.llm import LLMFactory
+
+# Try to import RecursiveCharacterTextSplitter
+try:
+    from langchain_text_splitters import RecursiveCharacterTextSplitter
+except ImportError:
+    try:
+        from langchain.text_splitter import RecursiveCharacterTextSplitter
+    except ImportError:
+        print("Error: 'langchain-text-splitters' is required. Please install it: pip install langchain-text-splitters")
+        sys.exit(1)
 
 # --- 설정값 ---
 # .env 파일에서 환경 변수(API 키 등)를 로드합니다.
@@ -18,43 +33,61 @@ CONFIG = {
 }
 
 class DocumentLoader:
-    """JSON 파일을 로드하고 문서를 청크로 분할하는 클래스"""
-    def __init__(self, filepath):
-        self.filepath = filepath
-        self.text_splitter = RecursiveCharacterTextSplitter(
-            chunk_size=1000,
+    def __init__(self, file_path: str):
+        self.file_path = file_path
+        self.data = self._load_json()
+
+    def _load_json(self) -> List[Dict]:
+        with open(self.file_path, 'r', encoding='utf-8') as f:
+            return json.load(f)
+
+    def load_and_split(self) -> List[Document]:
+        documents = []
+        # Chunking configuration
+        text_splitter = RecursiveCharacterTextSplitter(
+            chunk_size=800,
             chunk_overlap=100,
-            length_function=len,
+            separators=["\n\n", "\n", " ", ""]
         )
 
-    def load_and_split(self):
-        print(f"'{self.filepath}'에서 문서를 로드하고 분할합니다...")
-        if not os.path.exists(self.filepath):
-            print(f"오류: 데이터 파일 '{self.filepath}'을 찾을 수 없습니다.")
-            return []
-
-        try:
-            with open(self.filepath, 'r', encoding='utf-8') as f:
-                raw_data = json.load(f)
-        except (json.JSONDecodeError, FileNotFoundError):
-            print(f"오류: '{self.filepath}'에서 JSON을 읽거나 디코딩할 수 없습니다.")
-            return []
-
-        documents = []
-        for case in raw_data:
-            page_content = f"제목: {case.get('title', '')}\n문제점: {case.get('problem', '')}\n조치사항: {case.get('action', '')}"
-            metadata = {
-                "doc_code": case.get('doc_code', 'N/A'),
-                "title": case.get('title', 'N/A'),
-                "category": case.get('category', 'N/A'),
-                "original_contents": case.get('contents', '')
-            }
-            
-            splits = self.text_splitter.split_text(page_content)
-            for split_content in splits:
-                documents.append(Document(page_content=split_content, metadata=metadata))
+        print(f"Processing {len(self.data)} cases with context-aware chunking...")
         
-        print(f"문서 로딩 및 분할 완료. 총 {len(documents)}개의 청크 생성됨.")
+        for case in self.data:
+            # 1. Create a Context Header for every chunk
+            # This ensures that even if a chunk is in the middle of the text, 
+            # the LLM knows which case it belongs to.
+            header = (
+                f"제목: {case.get('title', '')}\n"
+                f"분야: {case.get('category', '')}\n"
+                f"날짜: {case.get('date', '')}\n"
+                f"문제점: {case.get('problem', '')}\n"
+                f"조치사항: {case.get('action', '')}\n"
+                f"상세내용:\n"
+            )
+            
+            contents = case.get('contents', '')
+            if not contents:
+                continue
+
+            # 2. Split the detailed contents
+            chunks = text_splitter.split_text(contents)
+            
+            for chunk in chunks:
+                # 3. Combine Header + Chunk
+                page_content = header + chunk
+                
+                # 4. Metadata for filtering and reference
+                metadata = {
+                    "doc_code": case.get('doc_code', 'N/A'),
+                    "title": case.get('title', 'N/A'),
+                    "category": case.get('category', 'N/A'),
+                    "date": case.get('date', 'N/A'),
+                    # org_name is not explicitly in the JSON, using N/A or could be extracted from contents if needed
+                    "org_name": "N/A", 
+                }
+                documents.append(Document(page_content=page_content, metadata=metadata))
+                
+        print(f"Generated {len(documents)} document chunks from {len(self.data)} cases.")
         return documents
 
 class VectorStoreBuilder:
