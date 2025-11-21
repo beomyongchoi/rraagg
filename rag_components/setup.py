@@ -5,6 +5,7 @@ from typing import List, Dict
 from dotenv import load_dotenv
 from langchain_core.documents import Document
 from langchain_milvus import Milvus
+from langchain_naver import ClovaXEmbeddings
 
 # Add parent directory to path to import rag_modules
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
